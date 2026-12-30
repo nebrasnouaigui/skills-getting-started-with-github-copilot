@@ -3,6 +3,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const activitySelect = document.getElementById("activity");
   const signupForm = document.getElementById("signup-form");
   const messageDiv = document.getElementById("message");
+  const activityCardTemplate = document.getElementById("activity-card-template");
 
   // Function to fetch activities from API
   async function fetchActivities() {
@@ -12,20 +13,38 @@ document.addEventListener("DOMContentLoaded", () => {
 
       // Clear loading message
       activitiesList.innerHTML = "";
+      activitySelect.length = 1;
 
       // Populate activities list
       Object.entries(activities).forEach(([name, details]) => {
-        const activityCard = document.createElement("div");
-        activityCard.className = "activity-card";
+        const activityCard = activityCardTemplate.content.firstElementChild.cloneNode(true);
 
         const spotsLeft = details.max_participants - details.participants.length;
 
-        activityCard.innerHTML = `
-          <h4>${name}</h4>
-          <p>${details.description}</p>
-          <p><strong>Schedule:</strong> ${details.schedule}</p>
-          <p><strong>Availability:</strong> ${spotsLeft} spots left</p>
-        `;
+        activityCard.querySelector("[data-activity-name]").textContent = name;
+        activityCard.querySelector("[data-activity-description]").textContent = details.description;
+        activityCard.querySelector("[data-activity-schedule]").textContent = details.schedule;
+        activityCard.querySelector("[data-activity-availability]").textContent =
+          `${spotsLeft} spots left`;
+
+        const participantsHeading = activityCard.querySelector("[data-participants-heading]");
+        participantsHeading.textContent = `Participants (${details.participants.length})`;
+
+        const participantsList = activityCard.querySelector("[data-participants-list]");
+        details.participants.forEach((participant) => {
+          const listItem = participantsList.firstElementChild.cloneNode(true);
+          listItem.querySelector("[data-participant-email]").textContent = participant;
+          const removeButton = listItem.querySelector(".participant-remove");
+          removeButton.dataset.activity = name;
+          removeButton.dataset.email = participant;
+          removeButton.setAttribute("aria-label", `Remove ${participant} from ${name}`);
+          participantsList.appendChild(listItem);
+        });
+
+        participantsList.firstElementChild.remove();
+        participantsList.hidden = details.participants.length === 0;
+        activityCard.querySelector("[data-participants-empty]").hidden =
+          details.participants.length > 0;
 
         activitiesList.appendChild(activityCard);
 
@@ -40,6 +59,43 @@ document.addEventListener("DOMContentLoaded", () => {
       console.error("Error fetching activities:", error);
     }
   }
+
+  activitiesList.addEventListener("click", async (event) => {
+    const removeButton = event.target.closest(".participant-remove");
+    if (!removeButton) {
+      return;
+    }
+
+    const { activity, email } = removeButton.dataset;
+    removeButton.disabled = true;
+
+    try {
+      const response = await fetch(
+        `/activities/${encodeURIComponent(activity)}/participants/${encodeURIComponent(email)}`,
+        { method: "DELETE" }
+      );
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.detail || "Failed to remove participant");
+      }
+
+      messageDiv.textContent = result.message;
+      messageDiv.className = "success";
+      messageDiv.classList.remove("hidden");
+      setTimeout(() => {
+        messageDiv.classList.add("hidden");
+      }, 5000);
+      await fetchActivities();
+    } catch (error) {
+      messageDiv.textContent = error.message || "Failed to remove participant. Please try again.";
+      messageDiv.className = "error";
+      messageDiv.classList.remove("hidden");
+      console.error("Error removing participant:", error);
+    } finally {
+      removeButton.disabled = false;
+    }
+  });
 
   // Handle form submission
   signupForm.addEventListener("submit", async (event) => {
@@ -62,6 +118,7 @@ document.addEventListener("DOMContentLoaded", () => {
         messageDiv.textContent = result.message;
         messageDiv.className = "success";
         signupForm.reset();
+        await fetchActivities();
       } else {
         messageDiv.textContent = result.detail || "An error occurred";
         messageDiv.className = "error";
@@ -84,3 +141,4 @@ document.addEventListener("DOMContentLoaded", () => {
   // Initialize app
   fetchActivities();
 });
+// Step 3
